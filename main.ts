@@ -1,5 +1,8 @@
 // BTC Ledger bot: regime-adaptive dip-buy + breakout, laggard selection, trailing stops.
 //
+// Objective: score = final BTC x (1 - worst peak-to-trough drawdown), so every rule below trades
+// a little upside for a shallower equity path (rare trades, regime-width trailing stops).
+//
 // Strategy (see STRATEGY.md): one position at a time across ETH/SOL/RAY (BTC-quoted 15m candles).
 // Entry: a z-score dip below the 32-candle mean, or a 32-candle breakout above the slow EMA, gated by
 // relative weakness (the asset's 96-candle return must be the lowest of the three: buy the laggard's dip,
@@ -36,6 +39,10 @@ const COOLDOWN = 10;
 const MAX_DOWN_TRADES = 3;
 const SLOW = 96;
 const RS_N = 96;
+const SLOPE_MIN = 0.002; // regime slope threshold (32-step EMA96 change)
+const LOSS_COOLDOWN = 32; // steps after two straight losing exits
+const Z_BREAKER = 2.0; // dip requirement while the loss breaker is on
+const BRK_TOL = 0.999; // breakout counts at 99.9% of the 32-candle high
 const ASSETS = ["ETH", "SOL", "RAY"];
 
 const HOLD = '{"action":"hold"}';
@@ -78,7 +85,7 @@ function zscore(a: string): number {
 }
 
 function rmax32(a: string): number {
-  return Math.max(...closes.get(a)!.slice(-32));
+  return Math.max(...closes.get(a)!.slice(-N_MEAN));
 }
 
 function tret(a: string, n: number): number {
@@ -88,13 +95,13 @@ function tret(a: string, n: number): number {
 }
 
 function mode(a: string, k: number): "up" | "chop" | "down" {
-  if (k < 32) return "chop";
+  if (k < N_MEAN) return "chop";
   const eh = emaHist.get(a)!;
-  if (eh.length <= 32) return "chop";
-  const slope = eh[eh.length - 1]! / eh[eh.length - 33]! - 1;
+  if (eh.length <= N_MEAN) return "chop";
+  const slope = eh[eh.length - 1]! / eh[eh.length - 1 - N_MEAN]! - 1;
   const c = closes.get(a)!.at(-1)!;
-  if (slope > 0.002 && c > eh[eh.length - 1]!) return "up";
-  if (slope < -0.002 && c < eh[eh.length - 1]!) return "down";
+  if (slope > SLOPE_MIN && c > eh[eh.length - 1]!) return "up";
+  if (slope < -SLOPE_MIN && c < eh[eh.length - 1]!) return "down";
   return "chop";
 }
 
@@ -156,7 +163,7 @@ function decide(line: string): string {
     const ts = m === "up" ? TS_UP : m === "down" ? TS_DOWN : TS_CHOP;
     if (cf <= pr.peak * (1 - ts)) {
       consecLosses = cf < pr.px ? consecLosses + 1 : 0;
-      cool.set(a, k + (consecLosses >= 2 ? 32 : COOLDOWN));
+      cool.set(a, k + (consecLosses >= 2 ? LOSS_COOLDOWN : COOLDOWN));
       pend.set(a, { side: "sell", t: tt, amount: qty.get(a)! });
       return '{"action":"sell","pct":100}';
     }
@@ -200,9 +207,9 @@ function decide(line: string): string {
     return HOLD;
   }
 
-  const zreq = consecLosses < 2 ? Z_ENTRY : Math.max(Z_ENTRY, 2.0);
+  const zreq = consecLosses < 2 ? Z_ENTRY : Math.max(Z_ENTRY, Z_BREAKER);
   const dipOk = zscore(a) >= zreq;
-  const brkOk = cf >= rmax32(a) * 0.999 && cf > newEma;
+  const brkOk = cf >= rmax32(a) * BRK_TOL && cf > newEma;
   if (!dipOk && !brkOk) return HOLD;
   // Laggard gate: this asset's 96-candle return must be the lowest of the three.
   const mine = tret(a, RS_N);

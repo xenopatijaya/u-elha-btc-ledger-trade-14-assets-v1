@@ -47,4 +47,7 @@ no wall clock, no network, no files read.
 Parameters were selected on the practice window (1–4 Dec 2026) and stress-checked on a mirrored
 (downtrend) window, day-rotated windows, and return-block bootstraps, preferring a stable parameter
 neighbourhood over the single best practice score. Practice result: score 1.0643 (final BTC 1.0839,
-worst drawdown 1.81%, 2 trades); mirrored downtrend stress: 0.9667.
+worst drawdown 1.81%, 2 trades); mirrored downtrend stress: 0.9667. The shipped bot was re-graded
+locally with the kit grader (two executions, byte-identical action logs; practice score
+1064301528412 pBTC, 0 rejected orders), and a named-constants refactor of the entrypoint was
+verified to reproduce that score exactly before submission.
